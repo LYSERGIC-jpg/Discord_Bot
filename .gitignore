@@ -3,4 +3,5 @@
 .venv
 discord.log
 settings.json
+rss.json
 __pycache__/

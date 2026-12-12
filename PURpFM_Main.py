@@ -3,12 +3,28 @@ import discord
 import logging
 import aiohttp
 import feedparser
+import json
+from pathlib import Path
 from discord.ext import commands
 from dotenv import load_dotenv
 from email.utils import parsedate_to_datetime
 
+
+# Release channel on THA POSSE
 RELEASES_CHANNEL_ID = 1579758392795340832
 
+#rss.json read and write code
+RSS_FILE = Path(__file__).with_name("rss.json")
+
+def load_artists():
+    if not RSS_FILE.exists() or RSS_FILE.stat().st_size == 0:
+        return[]
+    with RSS_FILE.open(encoding="utf-8") as f:
+        return json.load(f)
+def save_artists(artists):
+    RSS_FILE.write_text(json.dumps(artists, indent=2), encoding="utf-8")
+
+# get bot token
 load_dotenv()
 token = os.getenv('DISCORD_TOKEN')
 
@@ -20,7 +36,9 @@ intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 
+# $command
 bot = commands.Bot(command_prefix='$', intents=intents)
+
 
 @bot.event
 async def on_ready():
@@ -38,31 +56,57 @@ async def fetch_feed(url):
             return d
 
 
-
 @bot.command()
 async def rss(ctx, url):
+
     if not url.startswith("https://feeds.soundcloud.com/"):
         await ctx.send("[!] Error reading that URL. Maybe a typo?")
-        return None
-    
+        return None 
+
+    artists = load_artists()
+
     feed = await fetch_feed(url)
     if feed is None:
-        await ctx.send("[!] Error reading that URL. (Example: $latest https://feeds.soundcloud.com/users/soundcloud:users:1234567890/sounds.rss)")
+        await ctx.send("[!] Error reading that URL. (Example: $rss https://feeds.soundcloud.com/users/soundcloud:users:1234567890/sounds.rss)")
         return None
     
     date = parsedate_to_datetime(feed.entries[0].published)
     nice_date = discord.utils.format_dt(date, "D")
     releases = bot.get_channel(RELEASES_CHANNEL_ID)
+
     if releases is None:
         print("Error. Channel id is wrong.")
         return None
+
+    entry = {
+        "name": ctx.author.display_name,
+        "discord_id": ctx.author.id,
+        "rss_url": url,
+        "last_seen_trackID": feed.entries[0].id,
+    }
+
+    for i, artist in enumerate(artists):
+        if artist.get("discord_id") == ctx.author.id:
+            if artist.get("rss_url") == url:
+                await ctx.send("You are already connected.")
+                return None
+            artists[i] = entry
+            break
+    else:
+        artists.append(entry)
+    
+
+    save_artists(artists)   
+
     await releases.send(f"{ctx.author.mention} Posted: {feed.entries[0].title}\n{feed.entries[0].link}\n{nice_date}")
-    await ctx.send("Connected!")
+    await ctx.send(f"Connected {ctx.author.mention} - your feed is saved.")
+
 
 # *ping
 @bot.command()
 async def ping(ctx):
     await ctx.send(f"Pong {ctx.author.mention}")
+
 
 @bot.command()
 async def whoami(ctx):
