@@ -19,7 +19,7 @@ RSS_FILE = Path(__file__).with_name("rss.json")
 # Loading, reading, and writing of the JSON File
 def load_artists():
     if not RSS_FILE.exists() or RSS_FILE.stat().st_size == 0:
-        return[]
+        return []
     with RSS_FILE.open(encoding="utf-8") as f:
         return json.load(f)
 def save_artists(artists):
@@ -40,7 +40,7 @@ intents.members = True
 # $command
 bot = commands.Bot(command_prefix='$', intents=intents)
 
-# dev online notice
+# bot online dev notice
 @bot.event
 async def on_ready():
     print(f"\n {bot.user.name} is now online. ")
@@ -48,7 +48,6 @@ async def on_ready():
 async def fetch_feed(url):
     async with aiohttp.ClientSession() as session:
         async with session.get(url) as resp:
-            print(resp.status)
             if resp.status != 200:
                 return None
             d = feedparser.parse(await resp.text())
@@ -104,7 +103,41 @@ async def rss(ctx, url):
     await ctx.send(f"Connected {ctx.author.mention} - your feed is saved.")
 
 
+@bot.event
+async def setup_hook():
+    feed_watch.start()
 
+
+@tasks.loop(minutes=10)
+async def feed_watch():
+    releases = bot.get_channel(RELEASES_CHANNEL_ID)
+    if releases is None:
+        print("Error. Channel ID is incorrect")
+        return
+    artists = load_artists()
+
+    for artist in artists:
+        feed = await fetch_feed(artist["rss_url"])
+        if feed is None:
+            continue
+
+        newest = feed.entries[0]
+        if artist.get("last_seen_trackID") == newest.id:
+            continue
+
+    
+        date = parsedate_to_datetime(newest.published)
+        nice_date = discord.utils.format_dt(date, "D")
+        await releases.send(f"<@{artist['discord_id']}> Posted: {newest.title}\n{newest.link}\n{nice_date}")
+        artist['last_seen_trackID'] = newest.id
+    
+    save_artists(artists)
+
+
+@feed_watch.before_loop
+async def before_watch():
+    print("\n Waiting... ")
+    await bot.wait_until_ready()
 
 
 # unrss command: deletes a users RSS feed
