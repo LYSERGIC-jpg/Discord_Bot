@@ -5,7 +5,7 @@ import aiohttp
 import feedparser
 import json
 from pathlib import Path
-from discord.ext import commands
+from discord.ext import tasks, commands
 from dotenv import load_dotenv
 from email.utils import parsedate_to_datetime
 
@@ -16,6 +16,7 @@ RELEASES_CHANNEL_ID = 1579758392795340832
 #rss.json read and write code
 RSS_FILE = Path(__file__).with_name("rss.json")
 
+# Loading, reading, and writing of the JSON File
 def load_artists():
     if not RSS_FILE.exists() or RSS_FILE.stat().st_size == 0:
         return[]
@@ -39,7 +40,7 @@ intents.members = True
 # $command
 bot = commands.Bot(command_prefix='$', intents=intents)
 
-
+# dev online notice
 @bot.event
 async def on_ready():
     print(f"\n {bot.user.name} is now online. ")
@@ -56,6 +57,7 @@ async def fetch_feed(url):
             return d
 
 
+# rss command: Lets a user add their RSS feed(s) to the bot
 @bot.command()
 async def rss(ctx, url):
 
@@ -102,14 +104,21 @@ async def rss(ctx, url):
     await ctx.send(f"Connected {ctx.author.mention} - your feed is saved.")
 
 
-# *ping
-@bot.command()
-async def ping(ctx):
-    await ctx.send(f"Pong {ctx.author.mention}")
 
 
+
+# unrss command: deletes a users RSS feed
 @bot.command()
-async def whoami(ctx):
-    await ctx.send(f"You are {ctx.author.mention} you joined the server {ctx.author.joined_at}")
+async def unrss(ctx):
+    artists = load_artists()
+    for i, artist in enumerate(artists):
+        if artist.get("discord_id") == ctx.author.id:
+            del artists[i]
+            save_artists(artists)
+            await ctx.send("Your feed is deleted.")
+            break
+    else:
+        await ctx.send("You don't have a feed connected. Use $rss <link> ")
+
 
 bot.run(token, log_handler=handler, log_level=logging.DEBUG)
